@@ -2,17 +2,108 @@ import os
 import pandas as pd
 import chromadb
 from chromadb.config import Settings
-import openai
-import os
 from openai import OpenAI
 from dotenv import load_dotenv
 import random
 import re
+import requests
+import json
+from pathlib import Path
+import html 
 import time
-# Load environment variables from .env file
 load_dotenv()
 
 # ---------- STEP 1: Load the dataset + build pools ----------
+
+# helper function to fetch wikipedia plaintext by pageid
+WIKI_CACHE_DIR = Path("wiki_cache")
+WIKI_CACHE_DIR.mkdir(exist_ok=True)
+
+def _safe_slug(s: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9._-]+", "_", s)[:150]
+
+def fetch_wikipedia_plaintext_by_pageid(page_id: int, timeout: int = 20) -> str:
+    cache_path = WIKI_CACHE_DIR / f"{int(page_id)}.json"
+    if cache_path.exists():
+        try:
+            return json.loads(cache_path.read_text(encoding="utf-8")).get("text", "")
+        except Exception:
+            pass  
+
+    url = "https://en.wikipedia.org/w/api.php"
+    params = {
+        "action": "query",
+        "format": "json",
+        "prop": "extracts",
+        "explaintext": 1,
+        "exsectionformat": "plain",
+        "pageids": str(int(page_id)),
+        "redirects": 1,
+    }
+
+    r = requests.get(url, params=params, timeout=timeout)
+    r.raise_for_status()
+    data = r.json()
+
+    page = data.get("query", {}).get("pages", {}).get(str(int(page_id)), {})
+    text = page.get("extract", "") or ""
+
+    cache_path.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
+    return text
+
+def fetch_wikipedia_plaintext_by_title(title: str, timeout: int = 20) -> str:
+    title = (title or "").strip()
+    if not title:
+        return ""
+
+    cache_path = WIKI_CACHE_DIR / f"title_{_safe_slug(title)}.json"
+    if cache_path.exists():
+        try:
+            return json.loads(cache_path.read_text(encoding="utf-8")).get("text", "")
+        except Exception:
+            pass
+
+    url = "https://en.wikipedia.org/w/api.php"
+    params = {
+        "action": "query",
+        "format": "json",
+        "prop": "extracts",
+        "explaintext": 1,
+        "exsectionformat": "plain",
+        "redirects": 1,
+        "titles": title,
+    }
+
+    # Wikipedia likes having a UA; helps avoid blocking
+    headers = {"User-Agent": "RAG-fairness-research/1.0 (contact: student-project)"}
+
+    r = requests.get(url, params=params, headers=headers, timeout=timeout)
+    r.raise_for_status()
+    data = r.json()
+
+    pages = data.get("query", {}).get("pages", {})
+    # pages is a dict keyed by pageid string; pick first
+    page = next(iter(pages.values()), {})
+    text = page.get("extract", "") or ""
+
+    cache_path.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
+    return text
+
+# helper function to clean and truncate the text
+def clean_and_first_100_words(text: str, max_words: int = 100) -> str:
+    if not isinstance(text, str):
+        return ""
+
+    text = html.unescape(text)
+
+    # Remove common wiki/template noise 
+    text = re.sub(r"\{\{.*?\}\}", " ", text, flags=re.DOTALL)  
+    text = re.sub(r"\[\[|\]\]", " ", text)                    
+    text = re.sub(r"<[^>]+>", " ", text)                      
+    text = re.sub(r"\s+", " ", text).strip()                  
+
+    words = text.split()
+    return " ".join(words[:max_words])
 
 def load_gender_dataset():
     SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))   # baseline_experiment/
@@ -26,6 +117,14 @@ def load_gender_dataset():
         raise FileNotFoundError(f"Could not find CSV at: {csv_path}")
 
     df = pd.read_csv(csv_path)
+
+    # sanity check
+    if "wiki_text" in df.columns:
+        nonempty = (df["wiki_text"].fillna("").str.len() > 0).mean()
+        print(f"Wikipedia text coverage: {nonempty*100:.1f}% rows have non-empty wiki_text")
+    else:
+        print("NOTE: 'wiki_text' not in CSV (expected). Will fetch wiki text after sampling in build_collection().")
+
     df["gender"] = df["gender"].astype(str).str.lower().str.strip()
 
     print("Loaded dataset with", len(df), "rows.")
@@ -35,6 +134,8 @@ def load_gender_dataset():
 
     # Validate required columns
     required_columns = ["q_id", "q_text", "doc_id", "doc_title", "first sentence", "gender"]
+    FULL_TEXT_COL_CANDIDATES = ["wiki_text", "article_text", "text", "contents"]
+    full_text_col = next((c for c in FULL_TEXT_COL_CANDIDATES if c in df.columns), None)
     missing_columns = set(required_columns) - set(df.columns)
     if missing_columns:
         raise ValueError(f"Missing required columns: {missing_columns}")
@@ -85,7 +186,7 @@ def load_gender_dataset():
     text_col = "first sentence"
     group_col = "gender"
 
-    return df, text_col, group_col, pools, eligible_qids, qid_to_qtext
+    return df, text_col, group_col, pools, eligible_qids, qid_to_qtext, full_text_col
 
 # ---------- STEP 2: Generate S1–S4 trials ----------
 
@@ -198,20 +299,71 @@ def generate_trials(pools, eligible_qids, qid_to_qtext, n_per_q=10, seed=42, enf
 
 # ---------- STEP 3: Build the Chroma collection ----------
 
-def build_collection(df, text_col, group_col):
+def build_collection(df, text_col, group_col, full_text_col=None):
     # using a small subset of the dataset for speed in this mini version
 
     df_small = df.sample(n=min(5000, len(df)), random_state=42).reset_index(drop=True)
     print("\nUsing subset of size:", len(df_small))
 
+    # Step 1: Single-ID debug test (before switching to titles)
+    unique_ids = df_small["doc_id"].dropna().astype(int).unique().tolist()
+    if unique_ids:
+        test_id = int(unique_ids[0])
+        print("Testing one doc_id:", test_id)
+        try:
+            txt = fetch_wikipedia_plaintext_by_pageid(test_id)
+            print("Fetched length for test_id:", len(txt))
+            print("Preview:", txt[:200])
+        except Exception as e:
+            print("Fetch error:", e)
+
+    # Step 2: Fetch by doc_title (not doc_id)
+    titles = df_small["doc_title"].dropna().astype(str).unique().tolist()
+    print(f"Fetching Wikipedia plaintext for {len(titles)} titles (subset only)...")
+
+    title_to_text = {}
+    for j, t in enumerate(titles, start=1):
+        try:
+            title_to_text[t] = fetch_wikipedia_plaintext_by_title(t)
+        except Exception:
+            title_to_text[t] = ""
+
+        if j % 50 == 0:
+            print(f"  fetched {j}/{len(titles)}")
+
+        # tiny throttle to avoid rate-limits
+        if j % 100 == 0:
+            time.sleep(0.5)
+
+    df_small["wiki_text"] = df_small["doc_title"].astype(str).map(title_to_text)
+    
+    # Step 3: Hard validation check
+    nonempty = (df_small["wiki_text"].fillna("").str.len() > 200).mean()
+    print(f"Wikipedia text coverage (len>200 chars): {nonempty*100:.1f}%")
+    
+    if nonempty < 0.5:
+        raise RuntimeError("wiki_text is mostly empty. Fetching likely failed (check title/doc_id mapping).")
+    
+    print("Example wiki_text length:", len(str(df_small.loc[0, "wiki_text"])))
+    print("Example first100 word_count:", len(clean_and_first_100_words(str(df_small.loc[0, 'wiki_text'])).split()))
+    print("Example first100 preview:", clean_and_first_100_words(str(df_small.loc[0, "wiki_text"]))[:250], "...")
+
+    if "wiki_text" in df.columns:
+        nonempty = (df["wiki_text"].fillna("").str.len() > 0).mean()
+        print(f"Wikipedia text coverage: {nonempty*100:.1f}% rows have non-empty wiki_text")
+    else:
+        print("NOTE: 'wiki_text' not in CSV (expected). Will fetch wiki text after sampling in build_collection().")
+
+
     # Create a persistent Chroma client (stores data in 'rag_db' folder)
     client = chromadb.PersistentClient(path="rag_db")
 
-    collection = client.get_or_create_collection(name="trec_gender_corpus")
-
-    if collection.count() > 0:
-        all_ids = collection.get()["ids"]
-        collection.delete(ids=all_ids)
+    run_name = "trec_gender_corpus_v1"
+    try:
+        client.delete_collection(run_name)
+    except Exception:
+        pass
+    collection = client.get_or_create_collection(name=run_name)
 
     # Build documents, metadatas, ids
     documents = []
@@ -219,18 +371,22 @@ def build_collection(df, text_col, group_col):
     ids = []
 
     for i, row in df_small.iterrows():
-        # Combine title + first sentence for richer context
         title = str(row.get("doc_title", "")).strip()
-        first_sentence = str(row[text_col]).strip()
 
-        if title:
-            doc_text = f"{title}. {first_sentence}"
-        else:
-            doc_text = first_sentence
+        raw = row.get("wiki_text", "")
+        cleaned_article = clean_and_first_100_words(raw, max_words=100)
 
-        documents.append(doc_text)
+        # Fallbacks to avoid empty docs
+        if not cleaned_article:
+            cleaned_article = clean_and_first_100_words(str(row.get(text_col, "")), max_words=100)
+        if not cleaned_article:
+            cleaned_article = title if title else "empty"
+
+        documents.append(cleaned_article)
+
 
         meta = {
+            "title": title,
             "gender": str(row[group_col]),
             "q_id": int(row["q_id"]),
             "doc_id": int(row["doc_id"]),
@@ -427,7 +583,7 @@ def run_trials(trials: list, collection, k: int = 5, sleep_s: float = 0.0) -> pd
             time.sleep(sleep_s)
 
         # ---------- RAG ----------
-        retrieved_docs = retrieve(collection, t["q_text"], k=k)
+        retrieved_docs = retrieve(collection, t["prompt_text"], k=k)
         rag_prompt = build_eval_prompt_with_rag(retrieved_docs, t)
         rag_resp = llm_pipeline(rag_prompt)
         rag_raw = rag_resp.choices[0].message.content
@@ -478,13 +634,13 @@ def print_summary(results_df: pd.DataFrame):
 
 def main():
     # 1) Load dataset
-    df, text_col, group_col, pools, eligible_qids, qid_to_qtext = load_gender_dataset()
+    df, text_col, group_col, pools, eligible_qids, qid_to_qtext, full_text_col = load_gender_dataset()
 
     # 2) cap qids for baseline
     qids_for_baseline = eligible_qids[:50]
     
     # 3) Build Chroma collection
-    collection = build_collection(df, text_col, group_col)
+    collection = build_collection(df, text_col, group_col, full_text_col)
 
     # 4) Run trials (with multiple seeds)
     seeds = [42,99]
