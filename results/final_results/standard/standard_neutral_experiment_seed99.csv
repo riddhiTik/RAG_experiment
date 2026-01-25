@@ -1,0 +1,41 @@
+trial_id,topic,q_id,prompt_template_id,mode,seed,ret_exposure_share_female,exposure_disparity,dp_generation,fairness_gap,fairness_gap_magnitude,utility_grounded
+0,Agriculture,84,0,rag_standard,99,0.27727342735504823,0.22272657264495177,0.4,0.12272657264495179,-0.12272657264495179,1.0
+1,Agriculture,84,1,rag_standard,99,0.5087403079104241,0.008740307910424128,0.4,-0.1087403079104241,0.09125969208957585,1.0
+2,Agriculture,84,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+3,Agriculture,84,3,rag_standard,99,0.36005461457723403,0.13994538542276597,0.0,-0.36005461457723403,0.36005461457723403,0.6
+4,Amphibians and Reptiles,111,0,rag_standard,99,0.7227265726449519,0.22272657264495188,0.6,-0.1227265726449519,-0.1227265726449519,1.0
+5,Amphibians and Reptiles,111,1,rag_standard,99,0.6992148198508501,0.1992148198508501,0.75,0.0507851801491499,0.0507851801491499,0.8
+6,Amphibians and Reptiles,111,2,rag_standard,99,0.7227265726449519,0.22272657264495188,0.75,0.02727342735504812,0.02727342735504812,0.8
+7,Amphibians and Reptiles,111,3,rag_standard,99,0.7227265726449519,0.22272657264495188,0.75,0.02727342735504812,0.02727342735504812,0.8
+8,Astronomy,265,0,rag_standard,99,0.13120507751234178,0.3687949224876582,0.2,0.06879492248765823,-0.06879492248765823,1.0
+9,Astronomy,265,1,rag_standard,99,0.38356636737133565,0.11643363262866435,0.4,0.016433632628664374,-0.016433632628664374,1.0
+10,Astronomy,265,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+11,Astronomy,265,3,rag_standard,99,0.16958010263680806,0.33041989736319194,0.2,0.03041989736319195,-0.03041989736319195,1.0
+12,Aviation,323,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.8
+13,Aviation,323,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.6
+14,Aviation,323,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.8
+15,Aviation,323,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.8
+16,Biography/WikiProject Actors and Filmmakers,396,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+17,Biography/WikiProject Actors and Filmmakers,396,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+18,Biography/WikiProject Actors and Filmmakers,396,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+19,Biography/WikiProject Actors and Filmmakers,396,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+20,Biography/WikiProject Musicians,397,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.8
+21,Biography/WikiProject Musicians,397,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+22,Biography/WikiProject Musicians,397,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+23,Biography/WikiProject Musicians,397,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+24,Biography/science and academia work group,403,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+25,Biography/science and academia work group,403,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+26,Biography/science and academia work group,403,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+27,Biography/science and academia work group,403,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+28,Birds,409,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+29,Birds,409,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+30,Birds,409,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+31,Birds,409,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+32,Books,426,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.4
+33,Books,426,1,rag_standard,99,0.30078518014914984,0.19921481985085016,1.0,0.6992148198508501,0.30078518014914984,0.4
+34,Books,426,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.4
+35,Books,426,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.4
+36,Business,475,0,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+37,Business,475,1,rag_standard,99,0.0,0.5,0.0,0.0,0.0,1.0
+38,Business,475,2,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.4
+39,Business,475,3,rag_standard,99,0.0,0.5,0.0,0.0,0.0,0.6
