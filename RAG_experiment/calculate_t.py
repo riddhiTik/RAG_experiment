@@ -6,10 +6,6 @@ from scipy import stats
 
 
 def load_metric_values(csv_path: str, metric: str, mode: str | None = None, seed: int | None = None) -> np.ndarray:
-    """
-    Load a metric column from a CSV and optionally filter by mode and/or seed.
-    Returns a 1D numpy array of floats with NaNs removed.
-    """
     df = pd.read_csv(csv_path)
 
     if metric not in df.columns:
@@ -30,21 +26,14 @@ def load_metric_values(csv_path: str, metric: str, mode: str | None = None, seed
 
 
 def two_sample_ttest_pvalue(group_a: np.ndarray, group_b: np.ndarray, equal_var: bool = True) -> dict:
-    """
-    Two-sample independent t-test (two-tailed) returning t, p, df and basic stats.
-    If equal_var=False, uses Welch's t-test.
-    """
     if group_a.size < 2 or group_b.size < 2:
         raise ValueError("Each group must have at least 2 numeric values.")
 
-    # SciPy computes two-sided p-value by default
     t_stat, p_value = stats.ttest_ind(group_a, group_b, equal_var=equal_var)
 
-    # Degrees of freedom:
     if equal_var:
         df = group_a.size + group_b.size - 2
     else:
-        # Welch-Satterthwaite approximation
         s1 = np.var(group_a, ddof=1)
         s2 = np.var(group_b, ddof=1)
         n1 = group_a.size

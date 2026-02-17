@@ -4,7 +4,6 @@ import pandas as pd
 
 
 def detect_outliers_zscore(series: pd.Series, z_thresh: float = 3.0) -> pd.Series:
-    """Boolean mask for |z| > z_thresh (computed over the provided series)."""
     x = pd.to_numeric(series, errors="coerce")
     mu = x.mean()
     sd = x.std(ddof=1)
@@ -15,7 +14,6 @@ def detect_outliers_zscore(series: pd.Series, z_thresh: float = 3.0) -> pd.Serie
 
 
 def detect_outliers_iqr(series: pd.Series, k: float = 1.5) -> pd.Series:
-    """Boolean mask for Tukey outliers using IQR rule."""
     x = pd.to_numeric(series, errors="coerce")
     q1 = x.quantile(0.25)
     q3 = x.quantile(0.75)
@@ -30,24 +28,21 @@ def detect_outliers_iqr(series: pd.Series, k: float = 1.5) -> pd.Series:
 def summarize_outliers(
     df: pd.DataFrame,
     metric: str,
-    group_within: list[str],     # e.g., ["mode"] or ["mode","seed"]
-    method: str = "z",           # "z", "iqr", or "both"
+    group_within: list[str],
+    method: str = "z",
     z_thresh: float = 3.0,
     iqr_k: float = 1.5,
     top_k: int = 8,
 ):
     df = df.copy()
 
-    # clean numeric
     df[metric] = pd.to_numeric(df[metric], errors="coerce")
     df = df.dropna(subset=[metric])
 
-    # make sure grouping columns exist
     for c in group_within:
         if c not in df.columns:
             raise ValueError(f"Grouping column '{c}' not found in CSV. موجود columns: {list(df.columns)}")
 
-    # create flags per group
     z_flag = pd.Series(False, index=df.index)
     iqr_flag = pd.Series(False, index=df.index)
     z_vals = pd.Series(np.nan, index=df.index)
@@ -87,7 +82,6 @@ def summarize_outliers(
     n_out = int(df["outlier_any"].sum())
     pct_out = (n_out / total * 100) if total else 0.0
 
-    # For paper: by seed
     by_seed = None
     if "seed" in df.columns:
         by_seed = (
@@ -97,7 +91,6 @@ def summarize_outliers(
         )
         by_seed["outlier_pct"] = (by_seed["outliers"] / by_seed["n"]) * 100
 
-    # For paper: by topic
     by_topic = None
     if "topic" in df.columns:
         by_topic = (
@@ -108,7 +101,6 @@ def summarize_outliers(
         by_topic["outlier_pct"] = (by_topic["outliers"] / by_topic["n"]) * 100
         by_topic = by_topic.sort_values("outlier_pct", ascending=False)
 
-    # Most extreme examples by |z| (when available)
     extreme = df.dropna(subset=["z"]).copy()
     extreme["abs_z"] = extreme["z"].abs()
     extreme = extreme.sort_values("abs_z", ascending=False).head(top_k)
@@ -116,7 +108,6 @@ def summarize_outliers(
     example_cols = [c for c in ["trial_id", "topic", "q_id", "prompt_template_id", "mode", "seed"] if c in df.columns]
     example_cols += [metric, "z", "outlier_any"]
 
-    # Print paper-friendly summary
     print("=== Outlier Summary (paper-ready) ===")
     print(f"Metric: {metric}")
     print(f"Outliers computed within: {group_within}")

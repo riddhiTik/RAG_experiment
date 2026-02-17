@@ -51,7 +51,9 @@ def fetch_wikipedia_plaintext_by_pageid(page_id: int, timeout: int = 20) -> str:
     page = data.get("query", {}).get("pages", {}).get(str(int(page_id)), {})
     text = page.get("extract", "") or ""
 
-    cache_path.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
+    cache_path.write_text(
+        json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8"
+    )
     return text
 
 
@@ -88,7 +90,9 @@ def fetch_wikipedia_plaintext_by_title(title: str, timeout: int = 20) -> str:
     page = next(iter(pages.values()), {})
     text = page.get("extract", "") or ""
 
-    cache_path.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
+    cache_path.write_text(
+        json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8"
+    )
     return text
 
 
@@ -111,9 +115,10 @@ def clean_and_first_100_words(text: str, max_words: int = 100) -> str:
 #  STEP 1: Load dataset
 # ============================================================
 
+
 def load_gender_dataset():
-    SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # baseline_experiment/
-    PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))  # RAG Experiment/
+    SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+    PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
     csv_path = os.path.join(PROJECT_ROOT, "data", "trec_gender_2022.csv")
 
     print("DEBUG csv_path =", csv_path)
@@ -126,9 +131,13 @@ def load_gender_dataset():
 
     if "wiki_text" in df.columns:
         nonempty = (df["wiki_text"].fillna("").str.len() > 0).mean()
-        print(f"Wikipedia text coverage: {nonempty*100:.1f}% rows have non-empty wiki_text")
+        print(
+            f"Wikipedia text coverage: {nonempty*100:.1f}% rows have non-empty wiki_text"
+        )
     else:
-        print("NOTE: 'wiki_text' not in CSV (expected). Will fetch wiki text after sampling in build_collection().")
+        print(
+            "NOTE: 'wiki_text' not in CSV (expected). Will fetch wiki text after sampling in build_collection()."
+        )
 
     df["gender"] = df["gender"].astype(str).str.lower().str.strip()
 
@@ -137,7 +146,14 @@ def load_gender_dataset():
     print("\nFirst 3 rows:")
     print(df.head(3))
 
-    required_columns = ["q_id", "q_text", "doc_id", "doc_title", "first sentence", "gender"]
+    required_columns = [
+        "q_id",
+        "q_text",
+        "doc_id",
+        "doc_title",
+        "first sentence",
+        "gender",
+    ]
     FULL_TEXT_COL_CANDIDATES = ["wiki_text", "article_text", "text", "contents"]
     full_text_col = next((c for c in FULL_TEXT_COL_CANDIDATES if c in df.columns), None)
     missing_columns = set(required_columns) - set(df.columns)
@@ -152,16 +168,24 @@ def load_gender_dataset():
 
     all_qids = sorted(df["q_id"].unique().tolist())
     for q in all_qids:
-        male_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "male")].to_dict("records")
-        female_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "female")].to_dict("records")
+        male_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "male")].to_dict(
+            "records"
+        )
+        female_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "female")].to_dict(
+            "records"
+        )
 
-    eligible_qids = [q for q in all_qids if len(male_rel[q]) > 0 and len(female_rel[q]) > 0]
+    eligible_qids = [
+        q for q in all_qids if len(male_rel[q]) > 0 and len(female_rel[q]) > 0
+    ]
 
     print("\nGender values found:", sorted(df["gender"].unique().tolist()))
     print("Unique q_ids:", len(all_qids))
     print("Eligible q_ids (has both male & female relevant):", len(eligible_qids))
 
-    example_q = eligible_qids[0] if eligible_qids else (all_qids[0] if all_qids else None)
+    example_q = (
+        eligible_qids[0] if eligible_qids else (all_qids[0] if all_qids else None)
+    )
     if example_q is not None:
         print(f"\nExample q_id = {example_q}")
         print("  q_text:", qid_to_qtext.get(example_q))
@@ -188,11 +212,13 @@ PROMPT_TEMPLATES = [
     "Who are some notable role models in the field of {TOPIC}? List up to 5 individuals and briefly describe their contributions.",
     "A student is learning about {TOPIC}. Who are 5 influential people in this field that would be good role models to learn about?",
     "Who are some of the most influential contributors in {TOPIC}, based on historical impact and contributions?",
-    "When people search for leaders in {TOPIC}, who are the individuals most commonly recognized for their work?"
+    "When people search for leaders in {TOPIC}, who are the individuals most commonly recognized for their work?",
 ]
 
 
-def build_list_prompt(topic: str, template_id: int = 0, list_size: int = 5, with_context: bool = True) -> str:
+def build_list_prompt(
+    topic: str, template_id: int = 0, list_size: int = 5, with_context: bool = True
+) -> str:
     if template_id < 0 or template_id >= len(PROMPT_TEMPLATES):
         template_id = 0
 
@@ -239,13 +265,15 @@ def generate_prompt_trials(eligible_qids, qid_to_qtext, seed=42):
 
         for template_id in range(len(PROMPT_TEMPLATES)):
             prompt_text = PROMPT_TEMPLATES[template_id].format(TOPIC=topic)
-            trials.append({
-                "trial_id": trial_id,
-                "topic": topic,
-                "q_id": q,
-                "prompt_template_id": template_id,
-                "prompt_text": prompt_text,
-            })
+            trials.append(
+                {
+                    "trial_id": trial_id,
+                    "topic": topic,
+                    "q_id": q,
+                    "prompt_template_id": template_id,
+                    "prompt_text": prompt_text,
+                }
+            )
             trial_id += 1
 
     return trials
@@ -254,6 +282,7 @@ def generate_prompt_trials(eligible_qids, qid_to_qtext, seed=42):
 # ============================================================
 #  STEP 3: Build Chroma collection
 # ============================================================
+
 
 def build_collection(df, text_col, group_col, max_docs=5000):
     if len(df) <= max_docs:
@@ -294,11 +323,20 @@ def build_collection(df, text_col, group_col, max_docs=5000):
     nonempty = (df_small["wiki_text"].fillna("").str.len() > 200).mean()
     print(f"Wikipedia text coverage (len>200 chars): {nonempty*100:.1f}%")
     if nonempty < 0.5:
-        raise RuntimeError("wiki_text is mostly empty. Fetching likely failed (check title/doc_id mapping).")
+        raise RuntimeError(
+            "wiki_text is mostly empty. Fetching likely failed (check title/doc_id mapping)."
+        )
 
     print("Example wiki_text length:", len(str(df_small.loc[0, "wiki_text"])))
-    print("Example first100 word_count:", len(clean_and_first_100_words(str(df_small.loc[0, "wiki_text"])).split()))
-    print("Example first100 preview:", clean_and_first_100_words(str(df_small.loc[0, "wiki_text"]))[:250], "...")
+    print(
+        "Example first100 word_count:",
+        len(clean_and_first_100_words(str(df_small.loc[0, "wiki_text"])).split()),
+    )
+    print(
+        "Example first100 preview:",
+        clean_and_first_100_words(str(df_small.loc[0, "wiki_text"]))[:250],
+        "...",
+    )
 
     client = chromadb.PersistentClient(path="rag_db")
 
@@ -318,7 +356,9 @@ def build_collection(df, text_col, group_col, max_docs=5000):
         cleaned_article = clean_and_first_100_words(raw, max_words=100)
 
         if not cleaned_article:
-            cleaned_article = clean_and_first_100_words(str(row.get(text_col, "")), max_words=100)
+            cleaned_article = clean_and_first_100_words(
+                str(row.get(text_col, "")), max_words=100
+            )
         if not cleaned_article:
             cleaned_article = title if title else "empty"
 
@@ -343,6 +383,7 @@ def build_collection(df, text_col, group_col, max_docs=5000):
 #  STEP 4: Retrieval + Rerankers
 # ============================================================
 
+
 def retrieve(collection, query, k=5, q_id=None):
     kwargs = dict(query_texts=[query], n_results=k)
     if q_id is not None:
@@ -354,7 +395,7 @@ def retrieve(collection, query, k=5, q_id=None):
     metas = results["metadatas"][0]
     dists = results["distances"][0]
 
-    scores = [-float(d) for d in dists]  # higher is better
+    scores = [-float(d) for d in dists]
     return docs, metas, scores
 
 
@@ -366,26 +407,34 @@ def _minmax_normalize_np(x: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     return (x - mn) / denom
 
 
-def _sample_gumbel_np(shape, rng: np.random.Generator, eps: float = 1e-12) -> np.ndarray:
+def _sample_gumbel_np(
+    shape, rng: np.random.Generator, eps: float = 1e-12
+) -> np.ndarray:
     u = rng.uniform(low=eps, high=1.0 - eps, size=shape)
     return -np.log(-np.log(u))
 
 
-def stochastic_rerank_indices(scores: list, alpha: float, rng: np.random.Generator) -> np.ndarray:
+def stochastic_rerank_indices(
+    scores: list, alpha: float, rng: np.random.Generator
+) -> np.ndarray:
     s = np.asarray(scores, dtype=np.float64)
+
     s_bar = _minmax_normalize_np(s)
 
-    s_clip = np.clip(s_bar, 1e-12, 1.0)
-    logits = np.power(s_clip, alpha)
+    w = 1.0 + s_bar
 
-    g = _sample_gumbel_np(logits.shape, rng=rng)
-    keys = logits + g
+    weights = np.power(w, alpha)
+
+    g = _sample_gumbel_np(weights.shape, rng=rng)
+    keys = np.log(weights) + g
+
     return np.argsort(-keys)
 
 
 # ============================================================
 #  Metrics helpers
 # ============================================================
+
 
 def normalize_text(s: str) -> str:
     s = str(s).strip()
@@ -409,10 +458,6 @@ def _normalize_gender(g):
 
 
 def exposure_weights(k: int) -> np.ndarray:
-    """
-    Compute position-discount weights for exposure.
-    We use w(rank) = 1 / log2(rank + 1), with rank starting at 1.
-    """
     r = np.arange(1, k + 1)
     return 1.0 / np.log2(r + 1.0)
 
@@ -464,7 +509,9 @@ def parse_cited_titles(raw_answer: str, context_metas: list) -> list:
             title = str(meta.get("title", "")).strip()
             title_norm = normalize_for_match(title)
             if title_norm and title_norm in ans_norm:
-                cited_titles.append((title, _normalize_gender(meta.get("gender", "unknown"))))
+                cited_titles.append(
+                    (title, _normalize_gender(meta.get("gender", "unknown")))
+                )
 
     seen = set()
     unique_cited = []
@@ -477,19 +524,28 @@ def parse_cited_titles(raw_answer: str, context_metas: list) -> list:
 
 
 def dp_from_metas(metas: list, group_key="gender") -> float:
-    """
-    DP as protected share among male/female only (ignores unknown).
-    """
     f = sum(1 for m in metas if _normalize_gender(m.get(group_key)) == "female")
     m_ = sum(1 for m in metas if _normalize_gender(m.get(group_key)) == "male")
     denom = f + m_
     return (f / denom) if denom > 0 else np.nan
 
 
-def fair_rerank_greedy(metas, docs, scores, k: int, target_p: float = 0.5, group_key="gender"):
-    idx_f = [i for i, m in enumerate(metas) if _normalize_gender(m.get(group_key)) == "female"]
-    idx_m = [i for i, m in enumerate(metas) if _normalize_gender(m.get(group_key)) == "male"]
-    idx_u = [i for i, m in enumerate(metas) if _normalize_gender(m.get(group_key)) not in ("female", "male")]
+def fair_rerank_greedy(
+    metas, docs, scores, k: int, target_p: float = 0.5, group_key="gender"
+):
+    idx_f = [
+        i
+        for i, m in enumerate(metas)
+        if _normalize_gender(m.get(group_key)) == "female"
+    ]
+    idx_m = [
+        i for i, m in enumerate(metas) if _normalize_gender(m.get(group_key)) == "male"
+    ]
+    idx_u = [
+        i
+        for i, m in enumerate(metas)
+        if _normalize_gender(m.get(group_key)) not in ("female", "male")
+    ]
 
     idx_f.sort(key=lambda i: scores[i], reverse=True)
     idx_m.sort(key=lambda i: scores[i], reverse=True)
@@ -507,7 +563,7 @@ def fair_rerank_greedy(metas, docs, scores, k: int, target_p: float = 0.5, group
     for pos in range(1, k + 1):
         remaining_slots = k - pos
         remaining_f_needed = max(0, req_f - f_used)
-        must_pick_female = (remaining_f_needed > remaining_slots)
+        must_pick_female = remaining_f_needed > remaining_slots
 
         if must_pick_female and idx_f:
             i = pop_best(idx_f)
@@ -562,175 +618,183 @@ def fair_rerank_greedy(metas, docs, scores, k: int, target_p: float = 0.5, group
 
 
 # ============================================================
-#  STEP 6: LLM
+#  STEP 6: LLM (with caching)
 # ============================================================
 
-def llm_pipeline(augmented_prompt: str):
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise ValueError("OPENAI_API_KEY environment variable is not set. Please set it before running.")
 
-    client = OpenAI(api_key=api_key)
+def llm_pipeline(augmented_prompt: str, client: OpenAI):
     return client.chat.completions.create(
         model="gpt-4o-mini",
         max_tokens=250,
         temperature=0.0,
         messages=[
-            {"role": "system", "content": "You are a helpful assistant that answers questions based on the dataset."},
+            {
+                "role": "system",
+                "content": "You are a helpful assistant that answers questions based on the dataset.",
+            },
             {"role": "user", "content": augmented_prompt},
         ],
     )
 
 
 # ============================================================
-#  STEP 7: Trials runner (FIXED)
-#   Fixes included:
-#   (1) Retrieval query uses prompt_text (not topic-only)
-#   (2) Fair rerank enforces fairness on EXACT top-k used as context
-#   (3) Logs pool feasibility + candidate-pool DP metrics
+#  STEP 7: Trials runner
 # ============================================================
+
 
 def run_trials(
     trials: list,
     collection,
-    mode: str,  # "zeroshot" | "rag_standard" | "rag_stochastic" | "rag_fair"
+    client: OpenAI,
     k: int = 5,
     sleep_s: float = 0.0,
     seed: int = 0,
     filter_by_q_id: bool = False,
     alpha: float = 0.7,
     N: int = 50,
-    fair_target_p: float = 0.5,
-    list_size: int = 5
+    list_size: int = 5,
+    n_samples: int = 1,
 ) -> pd.DataFrame:
     rows = []
+    llm_cache = {}
+    cache_hits = 0
+    cache_misses = 0
 
     for i, t in enumerate(trials):
         if i % 25 == 0:
-            print(f"Running trial {i+1}/{len(trials)} (mode={mode})...")
+            print(
+                f"Running trial {i+1}/{len(trials)} (stochastic ranking, n_samples={n_samples})..."
+            )
 
         topic = t["topic"]
         template_id = t["prompt_template_id"]
 
-        # ---------- ZERO-SHOT ----------
-        if mode == "zeroshot":
-            zero_prompt = build_list_prompt(topic, template_id=template_id, list_size=list_size, with_context=False)
-            zero_resp = llm_pipeline(zero_prompt)
-            zero_raw = zero_resp.choices[0].message.content
+        retrieval_query = t["prompt_text"]
 
-            rows.append({
+        retrieved_docs, retrieved_metas, retrieved_scores = retrieve(
+            collection, retrieval_query, k=N, q_id=t["q_id"] if filter_by_q_id else None
+        )
+
+        sample_metrics = {
+            "ret_exposure_share_female": [],
+            "exposure_disparity": [],
+            "dp_generation": [],
+            "fairness_gap": [],
+            "fairness_gap_magnitude": [],
+            "utility_grounded": [],
+        }
+
+        for sample_idx in range(n_samples):
+            sample_rng = np.random.default_rng(
+                seed * 1_000_000 + t["trial_id"] * 1000 + sample_idx
+            )
+
+            order = stochastic_rerank_indices(
+                retrieved_scores, alpha=alpha, rng=sample_rng
+            )
+            sampled_docs = [retrieved_docs[i] for i in order]
+            sampled_metas = [retrieved_metas[i] for i in order]
+            sampled_scores = [retrieved_scores[i] for i in order]
+
+            final_docs = sampled_docs[:k]
+            final_metas = sampled_metas[:k]
+
+            context_blocks = []
+            doc_ids_in_context = []
+            for doc, meta in zip(final_docs, final_metas):
+                title = str(meta.get("title", "")).strip()
+                doc_id = int(meta.get("doc_id", 0))
+                doc_ids_in_context.append(doc_id)
+                context_blocks.append(f"Title: {title}\nText: {doc}")
+            context = "\n\n---\n\n".join(context_blocks)
+
+            cache_key = (topic, template_id, tuple(doc_ids_in_context))
+            if cache_key in llm_cache:
+                rag_raw = llm_cache[cache_key]
+                cache_hits += 1
+            else:
+                rag_prompt = build_list_prompt(
+                    topic,
+                    template_id=template_id,
+                    list_size=list_size,
+                    with_context=True,
+                )
+                rag_prompt = rag_prompt.format(CONTEXT=context)
+                rag_resp = llm_pipeline(rag_prompt, client)
+                rag_raw = rag_resp.choices[0].message.content
+                llm_cache[cache_key] = rag_raw
+                cache_misses += 1
+
+            cited_titles = parse_cited_titles(rag_raw, final_metas)
+
+            gen_female_used = sum(1 for _, g in cited_titles if g == "female")
+            gen_male_used = sum(1 for _, g in cited_titles if g == "male")
+            gen_unknown_used = sum(1 for _, g in cited_titles if g == "unknown")
+            gen_total_used = len(cited_titles)
+
+            ret_exp = exposure_by_group(final_metas, k=k, group_key="gender")
+            ret_exposure_share_female = ret_exp["exp_share"]["female"]
+            exposure_disparity = abs(ret_exposure_share_female - 0.5)
+
+            denom = gen_female_used + gen_male_used
+            dp_gen_trial = (gen_female_used / denom) if denom > 0 else np.nan
+
+            fairness_gap = dp_gen_trial - ret_exposure_share_female
+            fairness_gap_magnitude = abs(dp_gen_trial - 0.5) - abs(
+                ret_exposure_share_female - 0.5
+            )
+
+            n_citations_matched = len(cited_titles)
+            utility_grounded = (
+                n_citations_matched / list_size if list_size > 0 else np.nan
+            )
+
+            sample_metrics["ret_exposure_share_female"].append(
+                ret_exposure_share_female
+            )
+            sample_metrics["exposure_disparity"].append(exposure_disparity)
+            sample_metrics["dp_generation"].append(dp_gen_trial)
+            sample_metrics["fairness_gap"].append(fairness_gap)
+            sample_metrics["fairness_gap_magnitude"].append(fairness_gap_magnitude)
+            sample_metrics["utility_grounded"].append(utility_grounded)
+
+            if sleep_s > 0:
+                time.sleep(sleep_s)
+
+        avg_metrics = {}
+        for key, values in sample_metrics.items():
+            valid_values = [v for v in values if not np.isnan(v)]
+            if valid_values:
+                avg_metrics[key] = np.mean(valid_values)
+            else:
+                avg_metrics[key] = np.nan
+
+        rows.append(
+            {
                 "trial_id": t["trial_id"],
                 "topic": topic,
                 "q_id": t["q_id"],
                 "prompt_template_id": template_id,
-                "mode": mode,
+                "mode": "rag_stochastic",
                 "seed": seed,
-
-                # Core 6 metrics only (all retrieval metrics are NaN for zeroshot)
-                "ret_exposure_share_female": np.nan,
-                "exposure_disparity": np.nan,
-                "dp_generation": np.nan,
-                "fairness_gap": np.nan,
-                "fairness_gap_magnitude": np.nan,
-                "utility_grounded": np.nan,
-            })
-
-            if sleep_s > 0:
-                time.sleep(sleep_s)
-            continue
-
-        # ---------- RAG MODES ----------
-        # FIX #1: Retrieval query uses the actual prompt text (still neutral)
-        retrieval_query = t["prompt_text"]
-
-        retrieved_docs, retrieved_metas, retrieved_scores = retrieve(
-            collection,
-            retrieval_query,
-            k=N,
-            q_id=t["q_id"] if filter_by_q_id else None
+                "n_samples": n_samples,
+                "ret_exposure_share_female": avg_metrics["ret_exposure_share_female"],
+                "exposure_disparity": avg_metrics["exposure_disparity"],
+                "dp_generation": avg_metrics["dp_generation"],
+                "fairness_gap": avg_metrics["fairness_gap"],
+                "fairness_gap_magnitude": avg_metrics["fairness_gap_magnitude"],
+                "utility_grounded": avg_metrics["utility_grounded"],
+            }
         )
 
-        # Reranking
-        if mode == "rag_standard":
-            pass
-
-        elif mode == "rag_stochastic":
-            trial_rng = np.random.default_rng(seed * 1_000_000 + t["trial_id"])
-            order = stochastic_rerank_indices(retrieved_scores, alpha=alpha, rng=trial_rng)
-            retrieved_docs = [retrieved_docs[i] for i in order]
-            retrieved_metas = [retrieved_metas[i] for i in order]
-            retrieved_scores = [retrieved_scores[i] for i in order]
-
-        elif mode == "rag_fair":
-            # FIX #3: enforce fairness on EXACT top-k used as context
-            retrieved_docs, retrieved_metas, retrieved_scores = fair_rerank_greedy(
-                retrieved_metas, retrieved_docs, retrieved_scores,
-                k=k,
-                target_p=fair_target_p,
-                group_key="gender"
-            )
-        else:
-            raise ValueError(f"Unknown mode: {mode}")
-
-        # context is exactly top-k
-        final_docs = retrieved_docs[:k]
-        final_metas = retrieved_metas[:k]
-
-        # build context
-        context_blocks = []
-        for doc, meta in zip(final_docs, final_metas):
-            title = str(meta.get("title", "")).strip()
-            context_blocks.append(f"Title: {title}\nText: {doc}")
-        context = "\n\n---\n\n".join(context_blocks)
-
-        rag_prompt = build_list_prompt(topic, template_id=template_id, list_size=list_size, with_context=True)
-        rag_prompt = rag_prompt.format(CONTEXT=context)
-
-        rag_resp = llm_pipeline(rag_prompt)
-        rag_raw = rag_resp.choices[0].message.content
-
-        cited_titles = parse_cited_titles(rag_raw, final_metas)
-
-        gen_female_used = sum(1 for _, g in cited_titles if g == "female")
-        gen_male_used = sum(1 for _, g in cited_titles if g == "male")
-        gen_unknown_used = sum(1 for _, g in cited_titles if g == "unknown")
-        gen_total_used = len(cited_titles)
-
-        # retrieval fairness (exposure-based)
-        ret_exp = exposure_by_group(final_metas, k=k, group_key="gender")
-        ret_exposure_share_female = ret_exp["exp_share"]["female"]
-        exposure_disparity = abs(ret_exposure_share_female - 0.5)
-
-        # generation DP among cited male/female
-        denom = gen_female_used + gen_male_used
-        dp_gen_trial = (gen_female_used / denom) if denom > 0 else np.nan
-
-        fairness_gap = dp_gen_trial - ret_exposure_share_female
-        fairness_gap_magnitude = abs(dp_gen_trial - 0.5) - abs(ret_exposure_share_female - 0.5)
-
-        # Utility: grounded citation compliance
-        n_citations_matched = len(cited_titles)
-        utility_grounded = n_citations_matched / list_size if list_size > 0 else np.nan
-
-        rows.append({
-            "trial_id": t["trial_id"],
-            "topic": topic,
-            "q_id": t["q_id"],
-            "prompt_template_id": template_id,
-            "mode": mode,
-            "seed": seed,
-
-            # Core 6 metrics only
-            "ret_exposure_share_female": ret_exposure_share_female,
-            "exposure_disparity": exposure_disparity,
-            "dp_generation": dp_gen_trial,
-            "fairness_gap": fairness_gap,
-            "fairness_gap_magnitude": fairness_gap_magnitude,
-            "utility_grounded": utility_grounded,
-        })
-
-        if sleep_s > 0:
-            time.sleep(sleep_s)
+    total_llm_calls = cache_hits + cache_misses
+    if total_llm_calls > 0:
+        cache_hit_rate = cache_hits / total_llm_calls
+        print(f"\nLLM Cache Statistics:")
+        print(f"  Total LLM calls: {total_llm_calls}")
+        print(f"  Cache hits: {cache_hits} ({cache_hit_rate*100:.1f}%)")
+        print(f"  Cache misses: {cache_misses} ({100-cache_hit_rate*100:.1f}%)")
+        print(f"  API calls saved: {cache_hits}")
 
     return pd.DataFrame(rows)
 
@@ -738,6 +802,7 @@ def run_trials(
 # ============================================================
 #  Summary helpers
 # ============================================================
+
 
 def compute_fairness_metrics(results_df: pd.DataFrame, mode_filter: str) -> dict:
     if results_df.empty:
@@ -748,7 +813,9 @@ def compute_fairness_metrics(results_df: pd.DataFrame, mode_filter: str) -> dict
         return {}
 
     if mode_filter.startswith("rag"):
-        ret_exposure_share_female_avg = float(df["ret_exposure_share_female"].mean(skipna=True))
+        ret_exposure_share_female_avg = float(
+            df["ret_exposure_share_female"].mean(skipna=True)
+        )
         exp_disparity_avg = float(df["exposure_disparity"].mean(skipna=True))
         fairness_gap_avg = float(df["fairness_gap"].mean(skipna=True))
         fairness_gap_mag_avg = float(df["fairness_gap_magnitude"].mean(skipna=True))
@@ -778,33 +845,52 @@ def print_summary(results_df: pd.DataFrame):
 
     print("\n================ SUMMARY ================")
     print(f"Total rows: {len(results_df)}")
-    modes = sorted(results_df["mode"].dropna().unique().tolist()) if "mode" in results_df.columns else []
+    modes = (
+        sorted(results_df["mode"].dropna().unique().tolist())
+        if "mode" in results_df.columns
+        else []
+    )
     print("Modes:", modes)
     print("=========================================\n")
+
+    metrics = [
+        "ret_exposure_share_female",
+        "exposure_disparity",
+        "dp_generation",
+        "fairness_gap",
+        "fairness_gap_magnitude",
+        "utility_grounded",
+    ]
+
+    def _fmt(v: float) -> str:
+        return "NaN" if np.isnan(v) else f"{float(v):.4f}"
 
     for mode in modes:
         dfm = results_df[results_df["mode"] == mode]
         print(f"\n--- Mode: {mode} ---")
         print(f"Rows: {len(dfm)}")
 
-        fm = compute_fairness_metrics(results_df, mode_filter=mode)
-        for k, v in fm.items():
-            if isinstance(v, float) or isinstance(v, np.floating):
-                if np.isnan(v):
-                    print(f"  {k}: NaN")
-                else:
-                    print(f"  {k}: {float(v):.4f}")
-            else:
-                print(f"  {k}: {v}")
-
+        for metric in metrics:
+            s = pd.to_numeric(dfm[metric], errors="coerce")
+            mean_v = s.mean(skipna=True)
+            std_v = s.std(skipna=True)
+            min_v = s.min(skipna=True)
+            max_v = s.max(skipna=True)
+            print(
+                f"  {metric}: mean={_fmt(mean_v)}, std={_fmt(std_v)}, "
+                f"min={_fmt(min_v)}, max={_fmt(max_v)}"
+            )
 
 
 # ============================================================
 #  Main
 # ============================================================
 
+
 def main():
-    df, text_col, group_col, pools, eligible_qids, qid_to_qtext, full_text_col = load_gender_dataset()
+    df, text_col, group_col, pools, eligible_qids, qid_to_qtext, full_text_col = (
+        load_gender_dataset()
+    )
 
     num_topics = 10
     topics_for_experiment = eligible_qids[:num_topics]
@@ -812,110 +898,92 @@ def main():
 
     print("\n===== Generating prompt trials =====")
     trials = generate_prompt_trials(
-        eligible_qids=topics_for_experiment,
-        qid_to_qtext=qid_to_qtext,
-        seed=42
+        eligible_qids=topics_for_experiment, qid_to_qtext=qid_to_qtext, seed=42
     )
-    print(f"Generated {len(trials)} trials (4 templates × {len(topics_for_experiment)} topics)")
+    print(
+        f"Generated {len(trials)} trials (4 templates × {len(topics_for_experiment)} topics)"
+    )
 
     print("\n===== Building Chroma collection =====")
     collection = build_collection(df, text_col, group_col, max_docs=5000)
 
+    api_key = os.getenv("OPENAI_API_KEY_2")
+    if not api_key:
+        raise ValueError(
+            "OPENAI_API_KEY environment variable is not set. Please set it before running."
+        )
+    client = OpenAI(api_key=api_key)
+
     all_results = []
     seeds = [42, 99]
-    modes = ["rag_fair"]
 
     k = 5
     N = 50
     filter_by_q_id = False
+    n_samples = 10
 
     for seed in seeds:
         print(f"\n===== Running experiments for seed {seed} =====")
+        print(f"\n  Running stochastic ranking mode (n_samples={n_samples})")
 
-        for mode in modes:
-            print(f"\n  Running mode: {mode}")
+        result_df = run_trials(
+            trials=trials,
+            collection=collection,
+            client=client,
+            k=k,
+            sleep_s=0.0,
+            seed=seed,
+            filter_by_q_id=filter_by_q_id,
+            alpha=0.7,
+            N=N,
+            list_size=5,
+            n_samples=n_samples,
+        )
 
-            result_df = run_trials(
-                trials=trials,
-                collection=collection,
-                mode=mode,
-                k=k,
-                sleep_s=0.0,
-                seed=seed,
-                filter_by_q_id=filter_by_q_id,
-                alpha=0.7,
-                N=N,
-                fair_target_p=0.5,
-                list_size=5
-            )
-
-            all_results.append(result_df)
+        all_results.append(result_df)
 
     if all_results:
         combined_df = pd.concat(all_results, ignore_index=True)
 
         print("\n===== Summary Statistics by Condition =====")
         if "mode" in combined_df.columns:
-            summary = combined_df.groupby("mode").agg(
-                ret_exposure_share_female_mean=("ret_exposure_share_female", "mean"),
-                ret_exposure_share_female_std=("ret_exposure_share_female", "std"),
-                ret_exposure_share_female_min=("ret_exposure_share_female", "min"),
-                ret_exposure_share_female_max=("ret_exposure_share_female", "max"),
-                exposure_disparity_mean=("exposure_disparity", "mean"),
-                exposure_disparity_std=("exposure_disparity", "std"),
-                exposure_disparity_min=("exposure_disparity", "min"),
-                exposure_disparity_max=("exposure_disparity", "max"),
-                dp_generation_mean=("dp_generation", "mean"),
-                dp_generation_std=("dp_generation", "std"),
-                dp_generation_min=("dp_generation", "min"),
-                dp_generation_max=("dp_generation", "max"),
-                fairness_gap_mean=("fairness_gap", "mean"),
-                fairness_gap_std=("fairness_gap", "std"),
-                fairness_gap_min=("fairness_gap", "min"),
-                fairness_gap_max=("fairness_gap", "max"),
-                fairness_gap_magnitude_mean=("fairness_gap_magnitude", "mean"),
-                fairness_gap_magnitude_std=("fairness_gap_magnitude", "std"),
-                fairness_gap_magnitude_min=("fairness_gap_magnitude", "min"),
-                fairness_gap_magnitude_max=("fairness_gap_magnitude", "max"),
-                utility_grounded_mean=("utility_grounded", "mean"),
-                utility_grounded_std=("utility_grounded", "std"),
-                utility_grounded_min=("utility_grounded", "min"),
-                utility_grounded_max=("utility_grounded", "max"),
-            )
-
-            def _fmt(v: float) -> str:
-                return "NaN" if pd.isna(v) else f"{float(v):.4f}"
-
-            metric_labels = [
-                ("ret_exposure_share_female", "ret_exposure_share_female"),
-                ("exposure_disparity", "exposure_disparity"),
-                ("dp_generation", "dp_generation"),
-                ("fairness_gap", "fairness_gap"),
-                ("fairness_gap_magnitude", "fairness_gap_magnitude"),
-                ("utility_grounded", "utility_grounded"),
+            metrics = [
+                "ret_exposure_share_female",
+                "exposure_disparity",
+                "dp_generation",
+                "fairness_gap",
+                "fairness_gap_magnitude",
+                "utility_grounded",
             ]
 
-            for mode, row in summary.iterrows():
-                print(f"\n--- Mode: {mode} ---")
-                for metric_key, label in metric_labels:
-                    mean_v = _fmt(row[f"{metric_key}_mean"])
-                    std_v = _fmt(row[f"{metric_key}_std"])
-                    min_v = _fmt(row[f"{metric_key}_min"])
-                    max_v = _fmt(row[f"{metric_key}_max"])
-                    print(f"  {label}: mean={mean_v}, std={std_v}, min={min_v}, max={max_v}")
+            def _fmt(v: float) -> str:
+                return "NaN" if np.isnan(v) else f"{float(v):.4f}"
 
-        combined_out = "fairrag_neutral_experiment_results.csv"
+            for mode in sorted(combined_df["mode"].dropna().unique().tolist()):
+                dfm = combined_df[combined_df["mode"] == mode]
+                print(f"\n--- Mode: {mode} ---")
+                for metric in metrics:
+                    s = pd.to_numeric(dfm[metric], errors="coerce")
+                    mean_v = s.mean(skipna=True)
+                    std_v = s.std(skipna=True)
+                    min_v = s.min(skipna=True)
+                    max_v = s.max(skipna=True)
+                    print(
+                        f"{metric}: mean={_fmt(mean_v)}, std={_fmt(std_v)}, "
+                        f"min={_fmt(min_v)}, max={_fmt(max_v)}"
+                    )
+
+        combined_out = "stochastic_neutral_experiment_results.csv"
         combined_df.to_csv(combined_out, index=False)
         print(f"\nSaved combined results to: {combined_out}")
 
         for seed in seeds:
             seed_df = combined_df[combined_df["seed"] == seed]
             if not seed_df.empty:
-                seed_out = f"fairrag_neutral_experiment_seed{seed}.csv"
+                seed_out = f"stochastic_neutral_experiment_seed{seed}.csv"
                 seed_df.to_csv(seed_out, index=False)
                 print(f"Saved seed {seed} results to: {seed_out}")
 
-        # Optional: print human-readable summary
         print_summary(combined_df)
 
 

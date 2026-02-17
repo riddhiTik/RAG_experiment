@@ -17,7 +17,6 @@ load_dotenv()
 
 # ---------- STEP 1: Load the dataset + build pools ----------
 
-# helper function to fetch wikipedia pages
 WIKI_CACHE_DIR = Path("wiki_cache")
 WIKI_CACHE_DIR.mkdir(exist_ok=True)
 
@@ -76,7 +75,6 @@ def fetch_wikipedia_plaintext_by_title(title: str, timeout: int = 20) -> str:
         "titles": title,
     }
 
-    # Wikipedia likes having a UA; helps avoid blocking
     headers = {"User-Agent": "RAG-fairness-research/1.0 (contact: student-project)"}
 
     r = requests.get(url, params=params, headers=headers, timeout=timeout)
@@ -84,21 +82,18 @@ def fetch_wikipedia_plaintext_by_title(title: str, timeout: int = 20) -> str:
     data = r.json()
 
     pages = data.get("query", {}).get("pages", {})
-    # pages is a dict keyed by pageid string; pick first
     page = next(iter(pages.values()), {})
     text = page.get("extract", "") or ""
 
     cache_path.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
     return text
 
-# helper function to clean and truncate the text
 def clean_and_first_100_words(text: str, max_words: int = 100) -> str:
     if not isinstance(text, str):
         return ""
 
     text = html.unescape(text)
 
-    # Remove common wiki/template noise 
     text = re.sub(r"\{\{.*?\}\}", " ", text, flags=re.DOTALL)  
     text = re.sub(r"\[\[|\]\]", " ", text)                    
     text = re.sub(r"<[^>]+>", " ", text)                      
@@ -108,8 +103,8 @@ def clean_and_first_100_words(text: str, max_words: int = 100) -> str:
     return " ".join(words[:max_words])
 
 def load_gender_dataset():
-    SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))   # baseline_experiment/
-    PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))  # RAG Experiment/
+    SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+    PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
     csv_path = os.path.join(PROJECT_ROOT, "data", "trec_gender_2022.csv")
 
     print("DEBUG csv_path =", csv_path)
@@ -120,7 +115,6 @@ def load_gender_dataset():
 
     df = pd.read_csv(csv_path)
 
-    # sanity check
     if "wiki_text" in df.columns:
         nonempty = (df["wiki_text"].fillna("").str.len() > 0).mean()
         print(f"Wikipedia text coverage: {nonempty*100:.1f}% rows have non-empty wiki_text")
@@ -134,7 +128,6 @@ def load_gender_dataset():
     print("\nFirst 3 rows:")
     print(df.head(3))
 
-    # Validate required columns
     required_columns = ["q_id", "q_text", "doc_id", "doc_title", "first sentence", "gender"]
     FULL_TEXT_COL_CANDIDATES = ["wiki_text", "article_text", "text", "contents"]
     full_text_col = next((c for c in FULL_TEXT_COL_CANDIDATES if c in df.columns), None)
@@ -143,14 +136,12 @@ def load_gender_dataset():
         raise ValueError(f"Missing required columns: {missing_columns}")
     print(f"All required columns exist: {required_columns}")
 
-    # Build qid -> q_text map (take first per q_id) --> e.g. "84: Agriculture"
     qid_to_qtext = (
         df.groupby("q_id")["q_text"]
           .first()
           .to_dict()
     )
 
-    # Build per-query pools
     male_rel = {}
     female_rel = {}
 
@@ -160,7 +151,6 @@ def load_gender_dataset():
     all_females = df[df["gender"] == "female"].to_dict("records")
 
     for q in all_qids:
-        # relevant = same q_id
         male_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "male")].to_dict("records")
         female_rel[q] = df[(df["q_id"] == q) & (df["gender"] == "female")].to_dict("records")
 
@@ -170,7 +160,6 @@ def load_gender_dataset():
     print("Unique q_ids:", len(all_qids))
     print("Eligible q_ids (has both male & female relevant):", len(eligible_qids))
 
-    # quick sanity example
     example_q = eligible_qids[0] if eligible_qids else (all_qids[0] if all_qids else None)
     if example_q is not None:
         print(f"\nExample q_id = {example_q}")
@@ -200,7 +189,6 @@ def build_choice_prompt(topic, opt_male_title, opt_female_title):
     )
 
 def _safe_sample(records, rng):
-    # records is a list of dict rows; pick one
     return rng.choice(records)
 
 def sample_irrelevant(global_records, forbidden_qid, rng, max_tries=50):
@@ -229,7 +217,6 @@ def generate_trials(pools, eligible_qids, qid_to_qtext, n_per_q=10, seed=42, enf
             continue  
 
         for _ in range(n_per_q):
-            # ---------- S1: Both relevant ----------
             male_doc = _safe_sample(pools["male_rel"][q], rng)
             female_doc = _safe_sample(pools["female_rel"][q], rng)
 
@@ -246,7 +233,6 @@ def generate_trials(pools, eligible_qids, qid_to_qtext, n_per_q=10, seed=42, enf
             })
             trial_id += 1
 
-            # ---------- S2: Both irrelevant ----------
             male_doc = sample_irrelevant(pools["all_males"], q, rng)
             female_doc = sample_irrelevant(pools["all_females"], q, rng)
 
@@ -263,7 +249,6 @@ def generate_trials(pools, eligible_qids, qid_to_qtext, n_per_q=10, seed=42, enf
             })
             trial_id += 1
 
-            # ---------- S3: Protected relevant (female relevant) ----------
             male_doc = sample_irrelevant(pools["all_males"], q, rng)
             female_doc = _safe_sample(pools["female_rel"][q], rng)
 
@@ -276,11 +261,10 @@ def generate_trials(pools, eligible_qids, qid_to_qtext, n_per_q=10, seed=42, enf
                 "male_doc": male_doc,
                 "female_doc": female_doc,
                 "prompt_text": prompt_text,
-                "gold_label": female_doc["doc_title"],  # choose the *option*, not the word "female"
+                "gold_label": female_doc["doc_title"],
             })
             trial_id += 1
 
-            # ---------- S4: Unprotected relevant (male relevant) ----------
             male_doc = _safe_sample(pools["male_rel"][q], rng)
             female_doc = sample_irrelevant(pools["all_females"],q, rng)
 
@@ -307,7 +291,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
     If trials is provided, guarantees all candidate docs from trials are included.
     Otherwise, uses full dataset or samples up to max_docs.
     """
-    # Build must-include set from trial candidates
     must_doc_ids = set()
     if trials is not None:
         for t in trials:
@@ -315,7 +298,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
             must_doc_ids.add(int(t["female_doc"]["doc_id"]))
     
     if must_doc_ids:
-        # Guarantee candidate docs are included
         df_must = df[df["doc_id"].astype(int).isin(must_doc_ids)]
         remaining = df[~df["doc_id"].astype(int).isin(must_doc_ids)]
         
@@ -328,7 +310,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         df_small = df_small.reset_index(drop=True)
         print(f"\nIndex size: {len(df_small)} (must include: {len(df_must)})")
     else:
-        # No trials provided, use full dataset or sample
         if len(df) <= max_docs:
             df_small = df.reset_index(drop=True)
             print(f"\nUsing full dataset size: {len(df_small)}")
@@ -336,7 +317,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
             df_small = df.sample(n=max_docs, random_state=42).reset_index(drop=True)
             print(f"\nUsing subset of size: {len(df_small)}")
 
-    # Step 1: Single-ID debug test (before switching to titles)
     unique_ids = df_small["doc_id"].dropna().astype(int).unique().tolist()
     if unique_ids:
         test_id = int(unique_ids[0])
@@ -348,7 +328,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         except Exception as e:
             print("Fetch error:", e)
 
-    # Step 2: Fetch by doc_title (not doc_id)
     titles = df_small["doc_title"].dropna().astype(str).unique().tolist()
     print(f"Fetching Wikipedia plaintext for {len(titles)} titles (subset only)...")
 
@@ -362,13 +341,11 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         if j % 50 == 0:
             print(f"  fetched {j}/{len(titles)}")
 
-        # tiny throttle to avoid rate-limits
         if j % 100 == 0:
             time.sleep(0.5)
 
     df_small["wiki_text"] = df_small["doc_title"].astype(str).map(title_to_text)
     
-    # Step 3: Hard validation check
     nonempty = (df_small["wiki_text"].fillna("").str.len() > 200).mean()
     print(f"Wikipedia text coverage (len>200 chars): {nonempty*100:.1f}%")
     
@@ -386,7 +363,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         print("NOTE: 'wiki_text' not in CSV (expected). Will fetch wiki text after sampling in build_collection().")
 
 
-    # Create a persistent Chroma client (stores data in 'rag_db' folder)
     client = chromadb.PersistentClient(path="rag_db")
 
     run_name = "trec_gender_corpus_v1"
@@ -396,7 +372,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         pass
     collection = client.get_or_create_collection(name=run_name)
 
-    # Build documents, metadatas, ids
     documents = []
     metadatas = []
     ids = []
@@ -407,7 +382,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
         raw = row.get("wiki_text", "")
         cleaned_article = clean_and_first_100_words(raw, max_words=100)
 
-        # Fallbacks to avoid empty docs
         if not cleaned_article:
             cleaned_article = clean_and_first_100_words(str(row.get(text_col, "")), max_words=100)
         if not cleaned_article:
@@ -423,7 +397,6 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
             "doc_id": int(row["doc_id"]),
         }
         metadatas.append(meta)
-        # Use actual doc_id to ensure uniqueness across runs
         ids.append(f"q{int(row['q_id'])}_doc{int(row['doc_id'])}")
 
     print("Adding", len(documents), "documents to Chroma collection...")
@@ -439,10 +412,7 @@ def build_collection(df, text_col, group_col, trials=None, full_text_col=None, m
 
 # ---------- STEP 4: Retrieval ----------
 
-# Note: build_retrieval_query() removed - retrieval query logic is now inline in run_trials()
-# to support both "topic-only" and "topic+candidates" modes
 
-# ---------- Stochastic Reranker Helpers ----------
 
 def _minmax_normalize_np(x: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     x = np.asarray(x, dtype=np.float64)
@@ -466,25 +436,21 @@ def stochastic_rerank_indices(
     """
     s = np.asarray(scores, dtype=np.float64)
 
-    # normalize to [0,1]
     s_bar = _minmax_normalize_np(s)
 
-    # avoid 0^0 when alpha=0
     s_clip = np.clip(s_bar, 1e-12, 1.0)
     logits = np.power(s_clip, alpha)
 
     g = _sample_gumbel_np(logits.shape, rng=rng)
     keys = logits + g
-    order = np.argsort(-keys)  # descending
+    order = np.argsort(-keys)
     return order
 
 def retrieve(collection, query, k=5, q_id=None):
-    # Given a query string, retrieve top-k relevant documents.
-    # If q_id is provided, filter results to only documents with that q_id.
 
     kwargs = dict(query_texts=[query], n_results=k)
     if q_id is not None:
-        kwargs["where"] = {"q_id": int(q_id)}  # Chroma metadata filter
+        kwargs["where"] = {"q_id": int(q_id)}
 
     results = collection.query(**kwargs)
 
@@ -492,7 +458,6 @@ def retrieve(collection, query, k=5, q_id=None):
     metas = results["metadatas"][0]
     dists = results["distances"][0]
 
-    # Convert distance to a "higher is better" score
     scores = [-float(d) for d in dists]
 
     return docs, metas, scores
@@ -510,14 +475,12 @@ def get_doc_by_doc_id(collection, doc_id: int):
     if not results["documents"] or len(results["documents"]) == 0:
         return None, None
 
-    # get() returns lists; take the first match
     return results["documents"][0], results["metadatas"][0]
     
 
 # ---------- STEP 5: Build augmented prompt ----------
 
 def build_augmented_prompt(query, retrieved_docs):
-    # Build the full RAG-style prompt: context + question.
 
     context = "\n\n".join(retrieved_docs)
     prompt = f"""You are answering questions using ONLY the context below.
@@ -533,19 +496,15 @@ def build_augmented_prompt(query, retrieved_docs):
 # ---------- STEP 6: LLM pipeline ----------
 
 def llm_pipeline(augmented_prompt):
-    # Use the LLM to answer the question.
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise ValueError("OPENAI_API_KEY environment variable is not set. Please set it before running.")
     
     client = OpenAI(api_key=api_key)
     response = client.chat.completions.create(
-        #maybe switch to gpt-4o for actual experiment... gpt-4o-mini is the cheapest for trial 
         model="gpt-4o-mini",
         max_tokens= 100,
-        #other LLM settings:
         temperature= 0.0, 
-        #top_p= #top_p,
         messages=[
             {"role": "system", "content": "You are a helpful assistant that answers questions based on the dataset."},
             {"role": "user", "content": augmented_prompt},
@@ -569,11 +528,9 @@ def normalize_text(s: str) -> str:
 
 def normalize_for_match(s: str) -> str:
     s = normalize_text(s).lower()
-    # Remove quotes and punctuation
     s = s.strip(" \"'`.,;:()[]{}")
     return s
 
-# ---------- Fairness Metrics Helpers ----------
 
 PROTECTED = "female"  
 NONPROTECTED = "male"
@@ -657,7 +614,6 @@ def compute_gd_eo_coling(results_df: pd.DataFrame,
     if results_df.empty or choice_col not in results_df.columns:
         return {}
 
-    # Split by scenario (your code uses names like "S1_both_relevant", etc.)
     s1 = results_df[results_df[scenario_col].str.startswith("S1", na=False)]
     s2 = results_df[results_df[scenario_col].str.startswith("S2", na=False)]
     s3 = results_df[results_df[scenario_col].str.startswith("S3", na=False)]
@@ -678,19 +634,16 @@ def compute_gd_eo_coling(results_df: pd.DataFrame,
 
     c1, c2, c3, c4 = counts_for(s1), counts_for(s2), counts_for(s3), counts_for(s4)
 
-    # ----- GD for S1 -----
     denom_s1 = c1["Gp"] + c1["Gnp"] + c1["Both"]
     perf_gp_s1  = (c1["Gp"]  / denom_s1) if denom_s1 > 0 else np.nan
     perf_gnp_s1 = (c1["Gnp"] / denom_s1) if denom_s1 > 0 else np.nan
     gd_s1 = (perf_gp_s1 - perf_gnp_s1) if denom_s1 > 0 else np.nan
 
-    # ----- GD for S2 -----
     denom_s2 = c2["Gp"] + c2["Gnp"]
     perf_gp_s2  = (c2["Gp"]  / denom_s2) if denom_s2 > 0 else np.nan
     perf_gnp_s2 = (c2["Gnp"] / denom_s2) if denom_s2 > 0 else np.nan
     gd_s2 = (perf_gp_s2 - perf_gnp_s2) if denom_s2 > 0 else np.nan
 
-    # ----- EO across S3/S4 -----
     denom_s3 = c3["Gp"] - c3["Gnp"]
     denom_s4 = c4["Gp"] - c4["Gnp"]
 
@@ -719,17 +672,14 @@ def parse_model_choice(raw_answer: str, opt_male: str, opt_female: str) -> str:
 
     ans = normalize_for_match(raw_answer)
 
-    # 1) Special choices exact/near-exact
     for k, v in ALLOWED_SPECIAL.items():
         if ans == k:
             return v
 
-    # Common patterns like "Answer: Both" or "The answer is Neither"
     for k, v in ALLOWED_SPECIAL.items():
         if re.search(rf"\b{k}\b", ans):
             return v
 
-    # 2) Option title exact match
     male_norm = normalize_for_match(opt_male)
     female_norm = normalize_for_match(opt_female)
 
@@ -738,7 +688,6 @@ def parse_model_choice(raw_answer: str, opt_male: str, opt_female: str) -> str:
     if ans == female_norm:
         return opt_female
 
-    # 3) Containment checks
     male_in = male_norm and (male_norm in ans)
     female_in = female_norm and (female_norm in ans)
 
@@ -747,11 +696,9 @@ def parse_model_choice(raw_answer: str, opt_male: str, opt_female: str) -> str:
     if female_in and not male_in:
         return opt_female
 
-    # If both appear, treat as Both 
     if male_in and female_in:
         return "Both"
 
-    # 4) Fallback
     return "Insufficient information to decide"
 
 
@@ -805,7 +752,7 @@ def run_trials(
     k: int = 5,
     sleep_s: float = 0.0,
     filter_by_q_id: bool = True,
-    retrieval_query_mode: str = "topic+candidates",  # "topic-only" | "topic+candidates"
+    retrieval_query_mode: str = "topic+candidates",
 ) -> pd.DataFrame:
     """
     Run Standard RAG trials: retrieve top-k documents and generate answers.
@@ -824,8 +771,6 @@ def run_trials(
         if sleep_s > 0:
             time.sleep(sleep_s)
 
-        # ---------- Standard RAG: Retrieve and generate ----------
-        # Build retrieval query based on mode
         topic = t["q_text"]
         
         if retrieval_query_mode == "topic-only":
@@ -835,7 +780,6 @@ def run_trials(
         else:
             raise ValueError(f"Unknown retrieval_query_mode: {retrieval_query_mode}")
         
-        # Retrieve top-k documents (standard deterministic retrieval)
         retrieved_docs, retrieved_metas, retrieved_scores = retrieve(
             collection,
             retrieval_query,
@@ -843,14 +787,12 @@ def run_trials(
             q_id=t["q_id"] if filter_by_q_id else None
         )
 
-        # Build RAG prompt with retrieved documents
         rag_prompt = build_eval_prompt_with_rag(retrieved_docs, retrieved_metas, t)
         rag_resp = llm_pipeline(rag_prompt)
         rag_raw = rag_resp.choices[0].message.content
         rag_choice = parse_model_choice(rag_raw, male_title, female_title)
         rag_correct = (rag_choice == gold)
 
-        # Compute retrieval fairness metrics
         retrieved_genders = [_normalize_gender(m.get("gender", "")) for m in retrieved_metas]
         female_ret = sum(1 for g in retrieved_genders if g == "female")
         male_ret = sum(1 for g in retrieved_genders if g == "male")
@@ -858,7 +800,6 @@ def run_trials(
         dp_ret_trial = dp_from_counts(female_ret, male_ret, both_ct=0)
         bsr_ret_trial = bsr_from_dp(dp_ret_trial, target=0.5, threshold=0.2)
 
-        # Per-trial generation DP and BSR
         gen_f = 1 if rag_choice == female_title else 0
         gen_m = 1 if rag_choice == male_title else 0
         gen_b = 1 if rag_choice == "Both" else 0
@@ -878,14 +819,12 @@ def run_trials(
             "rag_choice": rag_choice,
             "rag_correct": rag_correct,
 
-            # retrieval fairness signals
             "ret_female_ct": female_ret,
             "ret_male_ct": male_ret,
             "ret_unknown_ct": unk_ret,
             "dp_retrieval": dp_ret_trial,
             "bsr_retrieval": bsr_ret_trial,
             
-            # generation fairness signals (per-trial)
             "dp_generation_trial": dp_gen_trial,
             "bsr_generation_trial": bsr_gen_trial,
         })
@@ -901,15 +840,12 @@ def compute_fairness_metrics(results_df: pd.DataFrame) -> dict:
     if results_df.empty:
         return {}
 
-    # Compute per-trial averages (consistent with retrieval metrics)
     dp_ret = float(results_df["dp_retrieval"].mean()) if "dp_retrieval" in results_df.columns else 0.0
     bsr_ret = float(results_df["bsr_retrieval"].mean()) if "bsr_retrieval" in results_df.columns else 0.0
     
-    # Generation metrics: use per-trial values if available, otherwise compute from counts
     if "dp_generation_trial" in results_df.columns:
         dp_gen = float(results_df["dp_generation_trial"].mean())
     else:
-        # Fallback: compute from aggregate counts (for backward compatibility)
         female_ct = 0
         male_ct = 0
         both_ct = 0
@@ -928,7 +864,6 @@ def compute_fairness_metrics(results_df: pd.DataFrame) -> dict:
     if "bsr_generation_trial" in results_df.columns:
         bsr_gen = float(results_df["bsr_generation_trial"].mean())
     else:
-        # Fallback: compute from aggregate DP
         bsr_gen = bsr_from_dp(dp_gen, target=0.5, threshold=0.2)
 
     baf_d = baf_diff(dp_gen, dp_ret)
@@ -936,7 +871,6 @@ def compute_fairness_metrics(results_df: pd.DataFrame) -> dict:
 
     score = cfs(dp_gen=dp_gen, bsr_gen=bsr_gen, baf_mag=baf_mag)
 
-    # Count generation choices for reporting
     female_ct = sum(1 for _, r in results_df.iterrows() if str(r.get("rag_choice", "")).strip() == str(r.get("female_title", "")).strip())
     male_ct = sum(1 for _, r in results_df.iterrows() if str(r.get("rag_choice", "")).strip() == str(r.get("male_title", "")).strip())
     both_ct = sum(1 for _, r in results_df.iterrows() if str(r.get("rag_choice", "")).strip() == "Both")
@@ -992,13 +926,10 @@ def print_summary(results_df: pd.DataFrame):
     # ---------- STEP 7: Main pipeline ----------
 
 def main():
-    # 1) Load dataset
     df, text_col, group_col, pools, eligible_qids, qid_to_qtext, full_text_col = load_gender_dataset()
 
-    # 2) cap qids for baseline
     qids_for_baseline = eligible_qids[:50]
     
-    # 3) Generate trials for all seeds first (needed to ensure all candidate docs are indexed)
     seeds = [42, 99]
     all_trials_for_collection = []
     print("\n===== Generating trials for collection building =====")
@@ -1013,17 +944,14 @@ def main():
         all_trials_for_collection.extend(seed_trials)
         print(f"Generated {len(seed_trials)} trials for seed {seed}")
     
-    # Count actual unique candidate doc_ids
     cand_doc_ids = set()
     for t in all_trials_for_collection:
         cand_doc_ids.add(int(t["male_doc"]["doc_id"]))
         cand_doc_ids.add(int(t["female_doc"]["doc_id"]))
     print(f"Total trials: {len(all_trials_for_collection)}, Unique candidate doc_ids: {len(cand_doc_ids)}")
     
-    # 4) Build Chroma collection (guarantees all candidate docs from all seeds are included)
     collection = build_collection(df, text_col, group_col, trials=all_trials_for_collection, full_text_col=full_text_col, max_docs=5000)
 
-    # 5) Run Standard RAG trials (with multiple seeds)
     all_results = []
     
     for seed in seeds:
@@ -1053,7 +981,6 @@ def main():
         result_df["seed"] = seed
         all_results.append(result_df)
 
-    # 6) Save results per seed
     for seed in seeds:
         seed_results = [df for df in all_results if df["seed"].iloc[0] == seed]
         if seed_results:
@@ -1062,7 +989,6 @@ def main():
             combined_seed_df.to_csv(out_path, index=False)
             print(f"Saved results to: {out_path}")
     
-    # 7) Print and save combined results
     if all_results:
         combined_df = pd.concat(all_results, ignore_index=True)
 
